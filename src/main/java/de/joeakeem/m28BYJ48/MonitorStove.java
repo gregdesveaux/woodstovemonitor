@@ -53,8 +53,7 @@ public class MonitorStove {
     private static final int DAMPER_MOVE_DEADBAND = 100;
     private static final int APPROACH_HIGH_C = 20;
     private static final int FIRE_OUT_TEMP_C = 140;
-    private static final int FIRE_OUT_OPEN_THRESHOLD = 3000;
-    private static final int MAP_CONTROL_ACTIVATION_TEMP_C = 200;
+    private static final int MAP_CONTROL_ACTIVATION_TEMP_C = 150;
     private static final double COOLING_SLOPE_C_PER_MIN = -0.3; // tune: -0.2 to -1.0
     private static final int COAL_PRESERVE_POSITION = 0;        // or 200–400 if you want a tiny crack
     private static final long ACTIVE_MONITOR_SLEEP_MS = 90_000;
@@ -294,6 +293,20 @@ public class MonitorStove {
                     }
 
                     if (mapControlActive) {
+                        if (raw <= FIRE_OUT_TEMP_C && slope <= COOLING_SLOPE_C_PER_MIN) {
+                            int steps = damperPosition - COAL_PRESERVE_POSITION;
+                            if (steps > 0) {
+                                stepperMotor.moveDamper(steps, DIRECTION_CLOSE);
+                                setDamperPosition(COAL_PRESERVE_POSITION);
+                                setStatus("Fire out - closing damper to preserve coals");
+                            }
+                            setMapControlActive(false);
+                            lastTemp = raw;
+                            lastTs = now;
+                            sleepQuietly(PASSIVE_MONITOR_SLEEP_MS);
+                            continue;
+                        }
+
                         int targetPos = damperPositionForTemperature(raw);
                         int delta = targetPos - damperPosition;
                         if (Math.abs(delta) > DAMPER_MOVE_DEADBAND) {
@@ -305,24 +318,6 @@ public class MonitorStove {
                         lastTemp = raw;
                         lastTs = now;
                         sleepQuietly(monitoringSleepMs(raw, target, slope));
-                        continue;
-                    }
-
-                    // --- COAL PRESERVE OVERRIDE (fire is out) ---
-                    // If we're wide open and cooling and below 180C, close to preserve coals.
-                    if (damperPosition > FIRE_OUT_OPEN_THRESHOLD
-                            && raw <= FIRE_OUT_TEMP_C
-                            && slope <= COOLING_SLOPE_C_PER_MIN) {
-                        int steps = damperPosition - COAL_PRESERVE_POSITION;
-                        if (steps > 0) {
-                            stepperMotor.moveDamper(steps, DIRECTION_CLOSE);
-                            setDamperPosition(COAL_PRESERVE_POSITION);
-                            setStatus("Fire out - closing damper to preserve coals");
-                        }
-                        lastTemp = raw;
-                        lastTs = now;
-                        setMapControlActive(false);
-                        sleepQuietly(PASSIVE_MONITOR_SLEEP_MS);
                         continue;
                     }
 
