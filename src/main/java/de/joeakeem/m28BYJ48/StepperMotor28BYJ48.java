@@ -54,7 +54,7 @@ public class StepperMotor28BYJ48 {
     }
 
     public void moveDamper(int steps, int direction) {
-        LOG.info("moving damper {} rotations", steps);
+        LOG.info("moving damper {} steps ({})", steps, direction == 1 ? "close" : "open");
         if (direction == 1) {
             dirPin.high();
         } else {

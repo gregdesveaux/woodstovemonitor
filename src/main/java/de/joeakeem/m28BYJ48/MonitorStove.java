@@ -307,7 +307,7 @@ public class MonitorStove {
                             continue;
                         }
 
-                        int targetPos = damperPositionForTemperature(raw);
+                        int targetPos = damperPositionForTemperature(raw, highTemp);
                         int delta = targetPos - damperPosition;
                         if (Math.abs(delta) > DAMPER_MOVE_DEADBAND) {
                             int direction = delta > 0 ? DIRECTION_OPEN : DIRECTION_CLOSE;
@@ -349,56 +349,51 @@ public class MonitorStove {
         return sleepMs;
     }
 
-    private static int damperPositionForTemperature(int temperatureC) {
-        if (temperatureC >= 280) {
+    private static int damperPositionForTemperature(int temperatureC, int highTempC) {
+        int offsetC = temperatureC - highTempC;
+        if (offsetC >= 40) {
             return 0;
         }
-        if (temperatureC >= 270) {
+        if (offsetC >= 30) {
             return 300;
         }
-        if (temperatureC >= 260) {
+        if (offsetC >= 20) {
             return 600;
         }
-        if (temperatureC >= 250) {
+        if (offsetC >= 10) {
             return 900;
         }
-        if (temperatureC >= 240) {
+        if (offsetC >= 0) {
             return 1000;
         }
-        if (temperatureC >= 230) {
+        if (offsetC >= -10) {
             return 1200;
         }
-        if (temperatureC >= 220) {
+        if (offsetC >= -20) {
             return 1500;
         }
-        if (temperatureC >= 210) {
+        if (offsetC >= -30) {
             return 2000;
         }
-        if (temperatureC >= 200) {
+        if (offsetC >= -40) {
             return 2100;
         }
-        if (temperatureC >= 190) {
+        if (offsetC >= -50) {
             return 2200;
         }
-        if (temperatureC >= 180) {
+        if (offsetC >= -60) {
             return 2400;
         }
-        if (temperatureC >= 170) {
+        if (offsetC >= -70) {
             return 2600;
         }
-        if (temperatureC >= 160) {
+        if (offsetC >= -80) {
             return 2800;
         }
-        if (temperatureC >= 150) {
+        if (offsetC >= -100) {
             return 3000;
         }
-        if (temperatureC >= 140) {
-            return 3000;
-        }
-        if (temperatureC >= 130) {
-            return 0;
-        }
-        return 0;
+        return 6000;
     }
 
     private static void sleepQuietly(long ms) {
