@@ -53,7 +53,7 @@ public class MonitorStove {
     private static final int DAMPER_MOVE_DEADBAND = 100;
     private static final int APPROACH_HIGH_C = 20;
     private static final int FIRE_OUT_TEMP_C = 140;
-    private static final int MAP_CONTROL_ACTIVATION_TEMP_C = 150;
+    private static int MAP_CONTROL_ACTIVATION_TEMP_C = 150;
     private static final double COOLING_SLOPE_C_PER_MIN = -0.3; // tune: -0.2 to -1.0
     private static final int COAL_PRESERVE_POSITION = 0;        // or 200–400 if you want a tiny crack
     private static final long ACTIVE_MONITOR_SLEEP_MS = 90_000;
@@ -156,7 +156,9 @@ public class MonitorStove {
 
     void setHighTemp(int highTemp) {
         this.highTemp = highTemp;
+        MAP_CONTROL_ACTIVATION_TEMP_C=150+(highTemp-240);
         logger.info("Updated high temperature threshold to {}", highTemp);
+        logger.info("Updated burn loop start temp to {}",MAP_CONTROL_ACTIVATION_TEMP_C);
     }
 
     private void adjustDamperPosition(int delta) {
@@ -310,10 +312,12 @@ public class MonitorStove {
                         int targetPos = damperPositionForTemperature(raw, highTemp);
                         int delta = targetPos - damperPosition;
                         if (Math.abs(delta) > DAMPER_MOVE_DEADBAND) {
+                            logger.info("moved damper from {} to {}", damperPosition, targetPos);
                             int direction = delta > 0 ? DIRECTION_OPEN : DIRECTION_CLOSE;
                             stepperMotor.moveDamper(Math.abs(delta), direction);
                             setDamperPosition(targetPos);
                             setStatus("Temperature-map control active temp: " + raw);
+
                         }
                         lastTemp = raw;
                         lastTs = now;
@@ -350,6 +354,9 @@ public class MonitorStove {
     }
 
     private static int damperPositionForTemperature(int temperatureC, int highTempC) {
+        if (temperatureC >= 280) {
+            return 0;
+        }
         int offsetC = temperatureC - highTempC;
         if (offsetC >= 40) {
             return 0;
@@ -390,10 +397,7 @@ public class MonitorStove {
         if (offsetC >= -80) {
             return 2800;
         }
-        if (offsetC >= -100) {
-            return 3000;
-        }
-        return 6000;
+        return 3000;
     }
 
     private static void sleepQuietly(long ms) {
