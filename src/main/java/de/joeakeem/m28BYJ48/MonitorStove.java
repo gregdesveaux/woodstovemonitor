@@ -29,7 +29,7 @@ public class MonitorStove {
     private static  int DAMPER_FULLY_OPEN = 6000;
     private static final int DIRECTION_CLOSE = 1;
     private static final int DIRECTION_OPEN = 0;
-    private static final int START_HIGH_TEMP = 240;
+    private static final int START_HIGH_TEMP = 290;
     private static final Path DAMPER_POSITION_FILE = Path.of(
             System.getProperty("user.home"),
             "damper_position.txt"
@@ -37,6 +37,7 @@ public class MonitorStove {
 
     private final Temperature temperature;
     private final StepperMotor28BYJ48 stepperMotor;
+    private final Max6675 thermocouple;
     private  FileOutputStream tempFile=null;
     private final Memo memo;
 
@@ -44,7 +45,6 @@ public class MonitorStove {
     }
 
     private int damperPosition = DAMPER_FULLY_OPEN;
-    private int temp = 0;
     private int highTemp = START_HIGH_TEMP;
     private boolean mapControlActive = false;
     private boolean fanOn = false;
@@ -52,8 +52,8 @@ public class MonitorStove {
 
     private static final int DAMPER_MOVE_DEADBAND = 100;
     private static final int APPROACH_HIGH_C = 20;
-    private static final int FIRE_OUT_TEMP_C = 140;
-    private static int MAP_CONTROL_ACTIVATION_TEMP_C = 150;
+    private static final int FIRE_OUT_TEMP_C = 150;
+    private static int MAP_CONTROL_ACTIVATION_TEMP_C = 200;
     private static final double COOLING_SLOPE_C_PER_MIN = -0.3; // tune: -0.2 to -1.0
     private static final int COAL_PRESERVE_POSITION = 0;        // or 200–400 if you want a tiny crack
     private static final long ACTIVE_MONITOR_SLEEP_MS = 90_000;
@@ -96,6 +96,7 @@ public class MonitorStove {
         }
         Context pi4j = Pi4J.newAutoContext();
         stepperMotor = new StepperMotor28BYJ48(pi4j);
+        thermocouple = new Max6675(pi4j);
 
         long debounce = 3000;
         DigitalInput button = pi4j.create(
@@ -124,7 +125,6 @@ public class MonitorStove {
         temperature = new Temperature();
         new WebInterface(this);
         watchdog();
-        temp = temperature.getTemp();
         status = mapControlActive ? "MAP CONTROL ACTIVE" : "MAP CONTROL INACTIVE";
 
         //logger.info("Moving damper to open");
@@ -134,7 +134,7 @@ public class MonitorStove {
     }
 
     int getTemp() {
-        return temperature.getTemp();
+        return thermocouple.getTemp();
     }
 
     int getDamperPosition() {
@@ -168,7 +168,7 @@ public class MonitorStove {
     private void setDamperPosition(int position) {
         damperPosition = clampDamperPosition(position);
         try {
-            String csvLine = new Date() + "," + temperature.getTemp() + "," + damperPosition + System.lineSeparator();
+            String csvLine = new Date() + "," + thermocouple.getTemp() + "," + damperPosition + System.lineSeparator();
             tempFile.write(csvLine.getBytes(StandardCharsets.UTF_8));
             tempFile.flush();
         } catch (IOException e) {
@@ -226,7 +226,7 @@ public class MonitorStove {
                 "Reset burn requested (damperPosition={}, mapControlActive={}, temp={})",
                 damperPosition,
                 mapControlActive,
-                temperature.getTemp()
+                thermocouple.getTemp()
         );
         logger.info("Moving damper to open");
         stepperMotor.moveDamper(DAMPER_FULLY_OPEN - damperPosition, DIRECTION_OPEN);
@@ -264,22 +264,24 @@ public class MonitorStove {
 
     void controlThread() {
         Thread t = new Thread(() -> {
-            int lastTemp = temperature.getTemp();
+            int lastTemp = thermocouple.getTemp();
             long lastTs = System.currentTimeMillis();
 
             while (true) {
                 try {
                     watchdogTime = System.currentTimeMillis();
-                    int raw = temperature.getTemp();
+                    logger.info("IR temperature: {} C", temperature.getTemp());
+                    logger.info("Room temperature: {} C", temperature.getRoomTemp());
+                    int raw = thermocouple.getTemp();
                     if (raw == -273) {
                         raw = lastTemp;
                     } // handle sensor read failure by treating as no change
                     long now = System.currentTimeMillis();
-                    int roomTemp = temperature.getRoomTemp();
-                    if (roomTemp > 50 && !fanOn) {
+                    int roomTemp = temperature.getTemp();
+                    if (roomTemp > 30 && !fanOn) {
                         memo.setOn();
                         fanOn = true;
-                    } else if (roomTemp < 50 && roomTemp > 0 && fanOn) {
+                    } else if (roomTemp < 30 && roomTemp > 0 && fanOn) {
                         memo.setOff();
                         fanOn = false;
                     }
@@ -332,7 +334,7 @@ public class MonitorStove {
                     sleepQuietly(monitoringSleepMs(raw, target, slope));
                 } catch (Exception e) {
                     logger.error("Control loop error; continuing after delay", e);
-                    lastTemp = temperature.getTemp();
+                    lastTemp = thermocouple.getTemp();
                     lastTs = System.currentTimeMillis();
                     sleepQuietly(ACTIVE_MONITOR_SLEEP_MS);
                 }
@@ -354,7 +356,7 @@ public class MonitorStove {
     }
 
     private static int damperPositionForTemperature(int temperatureC, int highTempC) {
-        if (temperatureC >= 280) {
+        if (temperatureC >= 330) {
             return 0;
         }
         int offsetC = temperatureC - highTempC;
